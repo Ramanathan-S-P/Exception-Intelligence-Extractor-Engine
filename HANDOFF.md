@@ -136,9 +136,9 @@ python3 main.py watch /path/to/logs/ --type access        # watch access logs
 python3 main.py watch --skip-existing                     # only new entries
 
 # ─── SEARCH (Cliq search) ───
-# Exception mode (Class.method patterns)
-python3 main.py search "MassActionScheduleListener.complete"
-python3 main.py search "NPE ClassA.method; ISE ClassB.method"
+# Raw log line mode (paste full log line - auto-parsed)
+echo '<log line>' | python3 main.py search --stdin        # handles ! and special chars
+python3 main.py search --stdin                            # interactive: paste, then Ctrl+D
 
 # Keyword mode (plain text search)
 python3 main.py search --keyword "fortify"

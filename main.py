@@ -26,7 +26,7 @@ import os
 from collections import Counter
 from datetime import datetime
 
-from log_parser import LogEntry, parse_log_block
+from log_parser import LogEntry, parse_log_block, parse_log_line
 from noise_filter import NoiseFilter, SignificanceResult
 from file_watcher import LogFileWatcher, resolve_log_path, list_log_types, list_all_files_for_type
 from config_loader import load_config, get_display, get_cliq
@@ -335,10 +335,14 @@ def cmd_analyze(path: str, log_type: str = "application", show_all: bool = False
 
             if unique_terms:
                 print(colored(f"\n  🔍 Searching Cliq for {len(unique_terms)} unique exceptions...", Colors.CYAN))
+                logger.info("[ANALYZE] Starting Cliq search for %d unique search terms", len(unique_terms))
                 for terms in unique_terms:
                     # Find the first result with these terms for metadata
                     representative = next(r for r in significant if r.search_terms == terms)
+                    logger.info("[ANALYZE] Searching Cliq for term: '%s' (class=%s, method=%s)",
+                                terms, representative.entry.short_class_name, representative.entry.method)
                     cliq_hits = searcher.search_for_result(representative)
+                    logger.info("[ANALYZE] Got %d Cliq results for '%s'", len(cliq_hits), terms)
                     unique_terms[terms] = cliq_hits
 
                 # Attach results to all matching SignificanceResults
@@ -353,6 +357,7 @@ def cmd_analyze(path: str, log_type: str = "application", show_all: bool = False
                 if not no_ai:
                     ai_provider = get_default_provider(cfg)
                     if ai_provider.is_available():
+                        logger.info("[ANALYZE] Flow: AI provider available (%s) → Starting AI ranking", ai_provider.model)
                         ai_cfg = cfg.get("ai", {})
                         ai_threshold = ai_cfg.get("relevance_threshold", 30)
                         ranked_count = 0
@@ -364,8 +369,12 @@ def cmd_analyze(path: str, log_type: str = "application", show_all: bool = False
                                 total_before += count
                                 # Skip AI if ≤5 results for this exception
                                 if count <= AI_SKIP_THRESHOLD:
+                                    logger.info("[ANALYZE] Flow: Exception '%s' has %d results ≤ %d → Skipping AI",
+                                                r.search_terms, count, AI_SKIP_THRESHOLD)
                                     skipped_count += count
                                     continue
+                                logger.info("[ANALYZE] Flow: Exception '%s' has %d results > %d → Running AI",
+                                            r.search_terms, count, AI_SKIP_THRESHOLD)
                                 entry = r.entry
                                 r.cliq_results = rank_results(
                                     provider=ai_provider,
@@ -381,6 +390,8 @@ def cmd_analyze(path: str, log_type: str = "application", show_all: bool = False
                                     ai_cfg=ai_cfg,
                                 )
                                 ranked_count += len(r.cliq_results)
+                        logger.info("[ANALYZE] Flow: AI ranking complete — ranked=%d, skipped=%d, total_before=%d",
+                                    ranked_count, skipped_count, total_before)
                         if total_before > 0:
                             if skipped_count == total_before:
                                 print(colored(f"\n  🤖 AI skipped (all {total_before} results in small sets ≤{AI_SKIP_THRESHOLD})", Colors.DIM))
@@ -392,9 +403,9 @@ def cmd_analyze(path: str, log_type: str = "application", show_all: bool = False
                                 else:
                                     print(f"     AI scored {ranked_count} results (skipped {skipped_count} in small sets)")
                     else:
-                        logger.info("AI provider not available — skipping ranking")
+                        logger.info("[ANALYZE] Flow: AI provider not available → Skipping ranking")
                 else:
-                    logger.info("AI ranking skipped (--no-ai)")
+                    logger.info("[ANALYZE] Flow: --no-ai flag set → Skipping AI ranking")
         else:
             print(colored(f"\n  💡 Tip: Run `python main.py login` to auto-search Cliq for fix threads", Colors.DIM))
 
@@ -462,16 +473,22 @@ def cmd_watch(path: str, log_type: str = "application", skip_existing: bool = Fa
         if auth.is_authenticated():
             searcher = CliqSearcher(auth, cliq_cfg, app_config=cfg)
             print(colored(f"  🔗 Cliq search: enabled (auto-searches for fix threads)", Colors.GREEN))
+            logger.info("[WATCH] Flow: Cliq search enabled")
             # Set up AI ranking for watch mode too
             if not no_ai:
                 ai_provider = get_default_provider(cfg)
                 if ai_provider.is_available():
                     print(colored(f"  🤖 AI ranking: enabled ({ai_provider.model})", Colors.GREEN))
+                    logger.info("[WATCH] Flow: AI provider available (%s)", ai_provider.model)
                 else:
                     print(colored(f"  🤖 AI ranking: Ollama not available (install/start ollama)", Colors.DIM))
+                    logger.info("[WATCH] Flow: AI provider not available → Will show raw results")
                     ai_provider = None
+            else:
+                logger.info("[WATCH] Flow: --no-ai flag set → AI disabled")
         else:
             print(colored(f"  💡 Tip: Run `python main.py login` to auto-search Cliq for fix threads", Colors.DIM))
+            logger.info("[WATCH] Flow: Not authenticated → Cliq search disabled")
 
     is_dir = os.path.isdir(path)
 
@@ -549,15 +566,27 @@ def cmd_watch(path: str, log_type: str = "application", skip_existing: bool = Fa
         for i, result in enumerate(sig):
             now = datetime.now().strftime("%H:%M:%S")
             print(colored(f"  ⚡ [{now}] NEW significant exception detected!", Colors.BG_RED + Colors.WHITE))
+            logger.info("[WATCH] New significant exception: %s.%s — search_terms='%s'",
+                        result.entry.short_class_name, result.entry.method, result.search_terms)
 
             # Search Cliq for related threads
             if searcher and result.search_terms:
+                class_method = f"{result.entry.short_class_name}.{result.entry.method}" if result.entry.short_class_name else ""
+                logger.info("[WATCH] Flow: Searching Cliq for class_method='%s', search_terms='%s'",
+                            class_method, result.search_terms)
                 result.cliq_results = searcher.search_for_result(result)
+                logger.info("[WATCH] Flow: Got %d Cliq results", len(result.cliq_results))
+            elif searcher and not result.search_terms:
+                logger.info("[WATCH] Flow: No search_terms → Skipping Cliq search")
+            elif not searcher:
+                logger.info("[WATCH] Flow: No Cliq searcher → Skipping Cliq search")
                 # AI-rank the results
                 if ai_provider and result.cliq_results:
+                    logger.info("[WATCH] Flow: AI provider available & %d results → Running AI ranking", len(result.cliq_results))
                     ai_cfg = cfg.get("ai", {})
                     ai_threshold = ai_cfg.get("relevance_threshold", 30)
                     entry = result.entry
+                    before_count = len(result.cliq_results)
                     result.cliq_results = rank_results(
                         provider=ai_provider,
                         exception_class=entry.short_exception_class or "",
@@ -571,6 +600,11 @@ def cmd_watch(path: str, log_type: str = "application", skip_existing: bool = Fa
                         relevance_threshold=ai_threshold,
                         ai_cfg=ai_cfg,
                     )
+                    logger.info("[WATCH] Flow: AI kept %d/%d results (threshold=%d)", len(result.cliq_results), before_count, ai_threshold)
+                elif ai_provider and not result.cliq_results:
+                    logger.info("[WATCH] Flow: No Cliq results → Skipping AI")
+                elif not ai_provider:
+                    logger.info("[WATCH] Flow: AI not available → Showing raw results")
 
             print(format_result(result, significant_count - len(sig) + i, display_cfg=cfg.get("display", {})))
             print()
@@ -591,44 +625,28 @@ def _parse_search_query(query: str) -> list[dict]:
     """
     Parse search query into test cases.
     
-    Formats:
-    - "ClassA.method"                   # Exception mode
-    - "NPE ClassA.method1"              # With exception abbrev
-    - "ClassA.method1; ClassB.method2"  # Multiple, semicolon-separated
+    Modes:
+    - Raw log line: Auto-detect and parse → exception mode with AI
+    - Everything else: Treat as keyword → use --keyword mode
     """
-    parts = [p.strip() for p in query.split(';') if p.strip()]
+    # Try parsing as raw log line (has log structure with class/method)
+    entry = parse_log_line(query)
+    if entry and entry.short_class_name and entry.method:
+        # Successfully parsed as log line → exception mode
+        class_method = f"{entry.short_class_name} {entry.method}"  # Space-separated
+        exc = entry.short_exception_class or "Exception"
+        logger.info("[PARSE] Detected raw log line → class_method='%s', exception='%s'", class_method, exc)
+        return [{
+            "class_method": class_method,
+            "exception_class": exc,
+            "message": entry.message[:100] if entry.message else f"Exception in {class_method}",
+        }]
     
-    cm_pattern = r'\b([A-Z][a-zA-Z0-9]*\.[a-z][a-zA-Z0-9]*)\b'
-    exc_pattern = r'\b([A-Z][a-zA-Z]*(?:Exception|Error)|NPE|ISE|IAE|IOE|RE|OOM)\b'
-    
-    exc_abbrevs = {
-        "NPE": "NullPointerException",
-        "ISE": "IllegalStateException",
-        "IAE": "IllegalArgumentException",
-        "IOE": "IOException",
-        "RE": "RuntimeException",
-        "OOM": "OutOfMemoryError",
-    }
-    
-    test_cases = []
-    for part in parts:
-        cm_match = re.search(cm_pattern, part)
-        exc_match = re.search(exc_pattern, part)
-        exc = exc_abbrevs.get(exc_match.group(1), exc_match.group(1)) if exc_match else "Exception"
-        
-        if cm_match:
-            test_cases.append({
-                "class_method": cm_match.group(1),
-                "exception_class": exc,
-                "message": f"Exception in {cm_match.group(1)}",
-            })
-        else:
-            # No class.method pattern, treat entire part as keyword
-            test_cases.append({
-                "keyword": part,
-            })
-    
-    return test_cases
+    # Not a log line → treat as keyword search
+    logger.info("[PARSE] Not a log line → use --keyword mode for: '%s'", query[:60])
+    return [{
+        "keyword": query,
+    }]
 
 
 def cmd_search(query: str, keyword_mode: bool = False, threshold: int = 30,
@@ -636,8 +654,8 @@ def cmd_search(query: str, keyword_mode: bool = False, threshold: int = 30,
     """
     Search Cliq for exceptions or keywords.
     
-    - Exception mode (default): searches for Class.method patterns, AI ranks results
-    - Keyword mode (--keyword): plain text search, returns API results directly (no AI)
+    - Raw log line: Auto-parsed → searches ClassName methodName with AI ranking
+    - Keyword mode (--keyword or fallback): plain text search, no AI
     """
     cfg = config or {}
     cliq_cfg = get_cliq(cfg)
@@ -660,15 +678,24 @@ def cmd_search(query: str, keyword_mode: bool = False, threshold: int = 30,
     if not no_ai and not keyword_mode:
         ai_provider = get_default_provider(cfg)
         if not ai_provider.is_available():
+            logger.info("[CLI SEARCH] Flow: AI provider not available → Will show raw results")
             print(colored("  ⚠️  AI not available (Ollama not running). Showing all results without ranking.", Colors.YELLOW))
             ai_provider = None
+        else:
+            logger.info("[CLI SEARCH] Flow: AI provider available (%s)", ai_provider.model)
+    elif keyword_mode:
+        logger.info("[CLI SEARCH] Flow: Keyword mode → AI disabled (API returns truncated text)")
+    elif no_ai:
+        logger.info("[CLI SEARCH] Flow: --no-ai flag set → AI disabled")
     
     if keyword_mode:
+        logger.info("[CLI SEARCH] Flow: KEYWORD MODE — searching for: '%s'", query)
         # Keyword mode: split by semicolon, search each
         keywords = [k.strip() for k in query.split(';') if k.strip()]
         for kw in keywords:
             _search_keyword(kw, searcher, max_results)
     else:
+        logger.info("[CLI SEARCH] Flow: EXCEPTION MODE — parsing query: '%s'", query)
         # Exception mode: parse into class.method cases
         cases = _parse_search_query(query)
         for case in cases:
@@ -692,15 +719,25 @@ def _search_exception(class_method: str, exception_class: str, message: str,
                       searcher, ai_provider, threshold: int, max_results: int, ai_cfg: dict):
     """Search for a Class.method exception pattern."""
     print(f"\n  🔍 Searching: {colored(class_method, Colors.CYAN)} ({exception_class})")
+    logger.info("[CLI SEARCH] Exception search: class_method='%s', exception='%s'", class_method, exception_class)
     
-    results = searcher._do_search(class_method, include_dm=True)
+    # Use search() method to get fallback behavior (ClassName.method → ClassName)
+    results = searcher.search(
+        search_terms="",
+        exception_class=exception_class,
+        class_method=class_method,
+        include_dm=True
+    )
     print(f"     Found {len(results)} raw results")
+    logger.info("[CLI SEARCH] Got %d results for '%s'", len(results), class_method)
     
     if not results:
+        logger.info("[CLI SEARCH] Flow: No results found, ending search")
         return
     
     # AI ranking: skip if ≤5 results (small sets don't need filtering)
     if ai_provider and len(results) > AI_SKIP_THRESHOLD:
+        logger.info("[CLI SEARCH] Flow: %d results > %d threshold → Running AI ranking", len(results), AI_SKIP_THRESHOLD)
         results = rank_results(
             provider=ai_provider,
             exception_class=exception_class,
@@ -711,9 +748,13 @@ def _search_exception(class_method: str, exception_class: str, message: str,
             relevance_threshold=threshold,
             ai_cfg=ai_cfg,
         )
+        logger.info("[CLI SEARCH] Flow: AI kept %d results (threshold=%d)", len(results), threshold)
         print(f"     AI kept {len(results)} results (relevance score ≥ {threshold}/100)")
     elif ai_provider:
+        logger.info("[CLI SEARCH] Flow: %d results ≤ %d threshold → Skipping AI (small result set)", len(results), AI_SKIP_THRESHOLD)
         print(f"     Skipping AI (≤{AI_SKIP_THRESHOLD} results)")
+    elif not ai_provider:
+        logger.info("[CLI SEARCH] Flow: AI provider not available → Showing raw results")
     
     # Display results
     for i, r in enumerate(results[:max_results], 1):
@@ -733,9 +774,11 @@ def _search_exception(class_method: str, exception_class: str, message: str,
 def _search_keyword(keyword: str, searcher, max_results: int):
     """Search for a plain keyword (includes DMs since they're user's own conversations)."""
     print(f"\n  🔑 Keyword search: {colored(keyword, Colors.CYAN)}")
+    logger.info("[CLI SEARCH] Keyword search: '%s'", keyword)
     
     results = searcher._do_search(keyword, include_dm=True)
     print(f"     Found {len(results)} results")
+    logger.info("[CLI SEARCH] Got %d results for keyword '%s'", len(results), keyword)
     
     if not results:
         return
@@ -835,8 +878,10 @@ Examples:
 
     # Search command
     search_parser = subparsers.add_parser("search", help="Search Cliq for exceptions or keywords")
-    search_parser.add_argument("query",
+    search_parser.add_argument("query", nargs="?", default="",
                                help="Search query: 'Class.method' or 'NPE Class.method; ISE Other.method'")
+    search_parser.add_argument("--stdin", action="store_true",
+                               help="Read query from stdin (avoids shell escaping issues with ! chars)")
     search_parser.add_argument("--keyword", action="store_true",
                                help="Keyword mode: search plain text (no AI ranking)")
     search_parser.add_argument("--threshold", type=int, default=30,
@@ -869,7 +914,14 @@ Examples:
                     limit=args.limit, depth=args.depth, config=cfg,
                     no_cliq=args.no_cliq, no_ai=args.no_ai)
     elif args.command == "search":
-        cmd_search(args.query, keyword_mode=args.keyword, threshold=args.threshold,
+        query = args.query
+        if args.stdin:
+            import sys as sys_stdin
+            query = sys_stdin.stdin.read().strip()
+        if not query:
+            print("Error: No query provided. Use 'search QUERY' or 'search --stdin'")
+            sys.exit(1)
+        cmd_search(query, keyword_mode=args.keyword, threshold=args.threshold,
                    no_ai=args.no_ai, config=cfg)
     elif args.command == "watch":
         cmd_watch(args.path, log_type=args.log_type, skip_existing=args.skip_existing,

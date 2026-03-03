@@ -11,6 +11,7 @@ Strategy:
 All tunables are loaded from config.toml via config_loader.
 """
 
+import logging
 import re
 import time
 from collections import defaultdict
@@ -18,6 +19,8 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from log_parser import LogEntry
+
+logger = logging.getLogger("noise_filter")
 from config_loader import (
     get_scoring,
     get_weights,
@@ -89,6 +92,7 @@ class NoiseFilter:
         self.noise_messages: list[str] = cfg["noise_messages"]
         self.noise_exceptions: list[str] = cfg["noise_exception_classes"]
         self.noise_class_methods: list[str] = cfg.get("noise_class_methods", [])
+        self.noise_class_names: list[str] = cfg.get("noise_class_names", [])
         self.conditionally_significant: list[str] = cfg["conditionally_significant"]
         self.app_packages: list[str] = cfg["app_packages"]
 
@@ -133,6 +137,9 @@ class NoiseFilter:
         self._noise_cm_set = set(
             cm.lower() for cm in self.noise_class_methods
         )
+        self._noise_class_set = set(
+            cn.lower() for cn in self.noise_class_names
+        )
 
     def score_entry(self, entry: LogEntry) -> SignificanceResult:
         """
@@ -141,11 +148,16 @@ class NoiseFilter:
         score = 0
         reasons = []
         suppression_reason = ""
+        
+        entry_id = f"{entry.short_class_name}.{entry.method}" if entry.short_class_name else entry.timestamp
+        logger.debug("[SCORE] Scoring entry: %s level=%s exception=%s",
+                     entry_id, entry.level, entry.short_exception_class or "none")
 
-        # ── Check static blocklist ──────────────────────────────────
+        # ── Check static blocklist ──────────────────────────────
         if self._is_in_blocklist(entry):
             score -= self.w_blocklist_penalty
             suppression_reason = "blocklist match"
+            logger.debug("[SCORE] %s: blocklist match, score -= %d", entry_id, self.w_blocklist_penalty)
 
         # ── Level-based scoring ─────────────────────────────────────
         level_pts = self.level_scores.get(entry.level, 0)
@@ -213,6 +225,9 @@ class NoiseFilter:
 
         # ── Extract search terms ────────────────────────────────────
         search_terms = self._extract_search_terms(entry) if is_significant else ""
+        if is_significant and search_terms:
+            logger.info("[SCORE] Entry significant (score=%d, threshold=%d) — search_terms='%s'",
+                        score, self.threshold, search_terms)
 
         return SignificanceResult(
             entry=entry,
@@ -229,10 +244,14 @@ class NoiseFilter:
         if entry.short_exception_class and entry.short_exception_class.lower() in self._noise_exc_set:
             return True
 
-        # Check class.method combos
+        # Check class name (all methods from this class)
+        if entry.short_class_name and entry.short_class_name.lower() in self._noise_class_set:
+            return True
+
+        # Check class method combos (space-separated format)
         if entry.short_class_name and entry.method:
-            cm = f"{entry.short_class_name}.{entry.method}".lower()
-            if cm in self._noise_cm_set:
+            cm_space = f"{entry.short_class_name} {entry.method}".lower()
+            if cm_space in self._noise_cm_set:
                 return True
 
         # Check message patterns
@@ -282,15 +301,20 @@ class NoiseFilter:
         if msg_clean:
             terms.append(msg_clean)
 
-        # Add the class.method for context
+        # Add the ClassName methodName for context (space-separated to match log format)
         if entry.short_class_name and entry.method:
-            terms.append(f"{entry.short_class_name}.{entry.method}")
+            terms.append(f"{entry.short_class_name} {entry.method}")
 
         return " ".join(terms)
 
     def filter_entries(self, entries: list[LogEntry]) -> list[SignificanceResult]:
         """Score all entries and return results, sorted by score descending."""
+        logger.info("[FILTER] Processing %d log entries", len(entries))
         results = [self.score_entry(entry) for entry in entries]
+        significant = [r for r in results if r.is_significant]
+        suppressed = len(results) - len(significant)
+        logger.info("[FILTER] Results: %d significant, %d suppressed (threshold=%d)",
+                    len(significant), suppressed, self.threshold)
         # Sort significant first, then by score
         results.sort(key=lambda r: (-int(r.is_significant), -r.score))
         return results

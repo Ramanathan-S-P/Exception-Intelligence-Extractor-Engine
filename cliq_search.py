@@ -80,30 +80,53 @@ class CliqSearcher:
     def search(self, search_terms: str, exception_class: str = "",
                class_method: str = "", is_generic: bool = False, include_dm: bool = True) -> list[CliqResult]:
         """
-        Search Cliq using ClassName.method only.
+        Search Cliq using 'ClassName methodName' (space-separated), with fallbacks.
 
-        Simple strategy:
-        - Search by class_method (where error occurred)
+        Strategy:
+        - Primary: Search by 'ClassName methodName' (space-separated, matches log format)
+        - Fallback 1: Search by just class name
+        - Fallback 2: Search by exception class name
         - AI will score results for relevance based on exception context
 
         Returns all results - AI handles relevance filtering.
         """
+        logger.info("[SEARCH] Starting Cliq search — class_method='%s', exception_class='%s', search_terms='%s'",
+                    class_method, exception_class, search_terms)
+        
         results: list[CliqResult] = []
         seen_ids: set[str] = set()
 
-        def _collect(query: str):
-            """Search and collect unique results."""
+        def _collect(query: str, strategy: str) -> int:
+            """Search and collect unique results. Returns count of new results."""
             if not query or not query.strip():
-                return
+                return 0
+            logger.info("[SEARCH] Strategy '%s': querying Cliq for '%s'", strategy, query.strip())
             hits = self._do_search(query.strip(), include_dm=include_dm)
+            new_count = 0
             for r in hits:
                 if r.message_id not in seen_ids:
                     results.append(r)
                     seen_ids.add(r.message_id)
+                    new_count += 1
+            logger.info("[SEARCH] Strategy '%s': got %d results (%d new, %d total)",
+                        strategy, len(hits), new_count, len(results))
+            return new_count
 
-        # Single strategy: Search by ClassName.method
+        # Primary strategy: Search by 'ClassName methodName' (space-separated)
         if class_method:
-            _collect(class_method)
+            _collect(class_method, "ClassName methodName")
+        
+        # Fallback 1: If no results, search by just the class name
+        if not results and class_method and " " in class_method:
+            class_name = class_method.split()[0]  # First part before space
+            if class_name:
+                logger.info("[SEARCH] No results for '%s', falling back to class name only: '%s'", class_method, class_name)
+                _collect(class_name, "ClassName-fallback")
+        
+        # Fallback 2: If still no results, search by exception class
+        if not results and exception_class:
+            logger.info("[SEARCH] No results for class name, falling back to exception class: '%s'", exception_class)
+            _collect(exception_class, "ExceptionClass-fallback")
 
         # Filter out results from noise channels
         if self.noise_channels:
@@ -114,7 +137,7 @@ class CliqSearcher:
             ]
             filtered = before - len(results)
             if filtered:
-                logger.debug("Filtered %d results from noise channels", filtered)
+                logger.info("[SEARCH] Filtered %d results from noise channels (remaining: %d)", filtered, len(results))
 
         # Prioritize by channel type:
         #   channeltype=3 (open/developer channels) first
@@ -126,7 +149,9 @@ class CliqSearcher:
             0 if r.msg_type == "thread" else 1,
         ))
 
-        return results[:self.max_results]
+        final_results = results[:self.max_results]
+        logger.info("[SEARCH] Final result count: %d (max_results=%d)", len(final_results), self.max_results)
+        return final_results
 
     def _sanitize_query(self, query: str) -> str:
         """Clean query for Cliq API: strip special chars, limit length."""
@@ -153,10 +178,10 @@ class CliqSearcher:
         original = query
         query = self._sanitize_query(query)
         if not query:
-            logger.debug("Query empty after sanitize (original: %s)", original)
+            logger.info("[SEARCH] Query empty after sanitize (original: '%s')", original)
             return []
 
-        logger.info("Searching Cliq: %r", query)
+        logger.info("[SEARCH] Calling Cliq API: query='%s' (include_dm=%s)", query, include_dm)
 
         params = urllib.parse.urlencode({
             "message": query,
@@ -168,13 +193,13 @@ class CliqSearcher:
         # call_api handles 401 → refresh → retry automatically
         data = self.auth.call_api(url)
         if data is None:
-            logger.warning("Cliq API returned None for query: %r", query)
+            logger.warning("[SEARCH] Cliq API returned None for query: '%s'", query)
             return []
 
         results = self._parse_response(data, include_dm=include_dm)
-        logger.info("  → %d results (query: %r)", len(results), query)
+        logger.info("[SEARCH] API returned %d results for query='%s'", len(results), query)
         for i, r in enumerate(results):
-            logger.debug("  result[%d]: type=%s chat=%s sender=%s text=%s",
+            logger.debug("[SEARCH]   result[%d]: type=%s chat=%s sender=%s text=%.80s",
                          i, r.msg_type, r.chat_name, r.sender_name, r.text[:80])
         return results
 
@@ -291,13 +316,22 @@ class CliqSearcher:
         """
         entry = sig_result.entry
         exc_class = entry.short_exception_class or ""
+        # Use space-separated format: 'ClassName methodName' (matches log format)
+        class_method = f"{entry.short_class_name} {entry.method}" if entry.short_class_name and entry.method else ""
+        
+        logger.info("[SEARCH] search_for_result called — search_terms='%s', exception='%s', class_method='%s'",
+                    sig_result.search_terms, exc_class, class_method)
+        
         # Check if this is a generic exception (needs class.method context)
         is_generic = exc_class.lower() in self.generic_exceptions
+        if is_generic:
+            logger.info("[SEARCH] Detected generic exception '%s' — will prioritize class methodName search", exc_class)
+        
         return self.search(
             search_terms=sig_result.search_terms,
             exception_class=exc_class,
             class_method=(
-                f"{entry.short_class_name}.{entry.method}"
+                f"{entry.short_class_name} {entry.method}"
                 if entry.short_class_name and entry.method else ""
             ),
             is_generic=is_generic,

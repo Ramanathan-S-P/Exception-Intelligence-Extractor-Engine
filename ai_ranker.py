@@ -279,18 +279,24 @@ def rank_results(
         Results below the threshold are dropped.
         Each result gets .ai_score and .ai_reason attributes attached.
     """
+    logger.info("[AI RANK] Starting AI ranking — %d results, class_method='%s', exception='%s'",
+                len(cliq_results), class_method, exception_class)
+    
     if not cliq_results:
+        logger.info("[AI RANK] Flow: No results to rank → returning empty list")
         return []
 
     acfg = ai_cfg or {}
 
     if not provider.is_available():
-        logger.info("AI provider not available — returning results unranked")
+        logger.info("[AI RANK] Flow: Provider not available → returning results unranked")
         # Attach default scores so downstream code doesn't break
         for cr in cliq_results:
             cr.ai_score = -1       # -1 = not scored
             cr.ai_reason = "AI unavailable"
         return cliq_results
+
+    logger.info("[AI RANK] Flow: Provider available (%s) → building prompt", provider.model)
 
     # Build texts for the prompt
     cliq_texts = [cr.text for cr in cliq_results]
@@ -306,8 +312,9 @@ def rank_results(
     )
 
     # Call LLM
-    logger.info("Ranking %d Cliq results with AI...", len(cliq_results))
+    logger.info("[AI RANK] Flow: Calling LLM to rank %d results...", len(cliq_results))
     response = provider.generate(prompt, system=SYSTEM_PROMPT)
+    logger.info("[AI RANK] Flow: LLM response received, parsing scores")
 
     # Parse scores
     fallback = acfg.get("fallback_score", 50)
@@ -319,14 +326,14 @@ def rank_results(
         cr.ai_score = score
         cr.ai_reason = reason
         logger.info(
-            "AI score: %d — %s | %s",
+            "[AI RANK] Scored: %d — %.60s | %s",
             score, cr.text[:60].replace('\n', ' '), reason,
         )
         if score >= relevance_threshold:
             ranked.append(cr)
         else:
             logger.debug(
-                "Filtered out (score=%d < %d): %s",
+                "[AI RANK] Filtered (score=%d < %d): %.80s",
                 score, relevance_threshold, cr.text[:80],
             )
 
@@ -334,7 +341,7 @@ def rank_results(
     ranked.sort(key=lambda cr: cr.ai_score, reverse=True)
 
     logger.info(
-        "AI ranking: %d/%d results passed threshold (%d)",
+        "[AI RANK] Flow: Exception ranking complete — %d/%d results passed threshold (%d)",
         len(ranked), len(cliq_results), relevance_threshold,
     )
     return ranked
@@ -464,11 +471,12 @@ def rank_keyword_results(
     )
 
     # Call LLM
-    log_msg = f"Ranking %d Cliq results for keyword '%s'"
+    log_msg = f"[AI RANK] Flow: Ranking %d Cliq results for keyword '%s'"
     if context:
         log_msg += f" (context: {context[:50]}...)" if len(context) > 50 else f" (context: {context})"
     logger.info(log_msg, len(cliq_results), keyword)
     response = provider.generate(prompt, system=KEYWORD_SYSTEM_PROMPT)
+    logger.info("[AI RANK] Flow: LLM response received, parsing scores")
 
     # Parse scores
     fallback = acfg.get("fallback_score", 50)
@@ -480,14 +488,14 @@ def rank_keyword_results(
         cr.ai_score = score
         cr.ai_reason = reason
         logger.info(
-            "AI score: %d — %s | %s",
+            "[AI RANK] Scored: %d — %.60s | %s",
             score, cr.text[:60].replace('\n', ' '), reason,
         )
         if score >= relevance_threshold:
             ranked.append(cr)
         else:
             logger.debug(
-                "Filtered out (score=%d < %d): %s",
+                "[AI RANK] Filtered (score=%d < %d): %.80s",
                 score, relevance_threshold, cr.text[:80],
             )
 
@@ -495,7 +503,7 @@ def rank_keyword_results(
     ranked.sort(key=lambda cr: cr.ai_score, reverse=True)
 
     logger.info(
-        "AI ranking: %d/%d results passed threshold (%d)",
+        "[AI RANK] Flow: Keyword ranking complete — %d/%d results passed threshold (%d)",
         len(ranked), len(cliq_results), relevance_threshold,
     )
     return ranked

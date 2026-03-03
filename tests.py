@@ -126,7 +126,7 @@ class TestNoiseFilter(unittest.TestCase):
         self.assertTrue(results[0].is_significant)
     
     def test_search_terms_generated(self):
-        """Test that search terms include ClassName.method."""
+        """Test that search terms include ClassName methodName (space-separated)."""
         from noise_filter import NoiseFilter
         from log_parser import LogEntry
         from config_loader import load_config
@@ -145,8 +145,73 @@ class TestNoiseFilter(unittest.TestCase):
         entry._extract_exception_info()
         
         results = nf.filter_entries([entry])
-        # Search terms should include "ClassName.method"
-        self.assertIn("UserService.getUser", results[0].search_terms)
+        # Search terms should include "ClassName methodName" (space-separated)
+        self.assertIn("UserService getUser", results[0].search_terms)
+    
+    def test_noise_class_names_filters(self):
+        """Test that noise_class_names filters all methods from a class."""
+        from noise_filter import NoiseFilter
+        from log_parser import LogEntry
+        from config_loader import load_config
+        
+        cfg = load_config()
+        # Add a noise class name
+        cfg["noise_class_names"] = ["NoisyService"]
+        nf = NoiseFilter(config=cfg)
+        
+        entry = LogEntry(
+            timestamp="2025-03-01 10:00:00",
+            level="SEVERE",
+            class_name="com.zoho.crm.NoisyService",
+            method="anyMethod",
+            message="Some error",
+            throwable="java.lang.RuntimeException: error",
+        )
+        entry._extract_exception_info()
+        
+        results = nf.filter_entries([entry])
+        self.assertEqual(len(results), 1)
+        # Should be suppressed due to class name blocklist
+        self.assertFalse(results[0].is_significant)
+    
+    def test_noise_class_methods_space_format(self):
+        """Test that noise_class_methods works with space-separated format."""
+        from noise_filter import NoiseFilter
+        from log_parser import LogEntry
+        from config_loader import load_config
+        
+        cfg = load_config()
+        # Add noise class methods in space format
+        cfg["noise_class_methods"] = ["SomeClass someMethod", "OtherClass otherMethod"]
+        nf = NoiseFilter(config=cfg)
+        
+        # Test space format match
+        entry1 = LogEntry(
+            timestamp="2025-03-01 10:00:00",
+            level="SEVERE",
+            class_name="com.zoho.SomeClass",
+            method="someMethod",
+            message="Error",
+            throwable="java.lang.RuntimeException: error",
+        )
+        entry1._extract_exception_info()
+        
+        # Test another space format match
+        entry2 = LogEntry(
+            timestamp="2025-03-01 10:00:01",
+            level="SEVERE",
+            class_name="com.zoho.OtherClass",
+            method="otherMethod",
+            message="Error",
+            throwable="java.lang.RuntimeException: error",
+        )
+        entry2._extract_exception_info()
+        
+        results = nf.filter_entries([entry1, entry2])
+        self.assertEqual(len(results), 2)
+        # Both should be suppressed
+        self.assertFalse(results[0].is_significant)
+        self.assertFalse(results[1].is_significant)
 
 
 # ─── Test Config Loader ───────────────────────────────────────────────────────
@@ -206,62 +271,54 @@ novel_exception = 40
 # ─── Test Search Query Parser ─────────────────────────────────────────────────
 
 class TestSearchQueryParser(unittest.TestCase):
-    """Tests for _parse_search_query in main.py"""
+    """Tests for _parse_search_query in main.py
     
-    def test_parse_class_method(self):
+    Simplified: Only raw log line → exception mode, everything else → keyword mode
+    """
+    
+    def test_parse_raw_log_line(self):
+        """Test that raw log lines are auto-detected and parsed."""
         from main import _parse_search_query
         
-        cases = _parse_search_query("UserService.getUser")
+        log_line = '- 10.69.110.77 ram-24274 - 15331 - 5667 com.zoho.crm.core.cache.CrmHashingHandler getShardValue INFO "03-03-2026 10:56:19:023" - "Exception occured while fetching zgid: " "com.adventnet.persistence.DataAccessException: Unwanted Query"'
+        
+        cases = _parse_search_query(log_line)
         
         self.assertEqual(len(cases), 1)
-        self.assertEqual(cases[0]["class_method"], "UserService.getUser")
-        self.assertEqual(cases[0]["exception_class"], "Exception")
-    
-    def test_parse_with_exception_abbrev(self):
-        from main import _parse_search_query
-        
-        cases = _parse_search_query("NPE UserService.getUser")
-        
-        self.assertEqual(len(cases), 1)
-        self.assertEqual(cases[0]["class_method"], "UserService.getUser")
-        self.assertEqual(cases[0]["exception_class"], "NullPointerException")
-    
-    def test_parse_multiple_semicolon(self):
-        from main import _parse_search_query
-        
-        cases = _parse_search_query("NPE ClassA.method1; ISE ClassB.method2")
-        
-        self.assertEqual(len(cases), 2)
-        self.assertEqual(cases[0]["class_method"], "ClassA.method1")
-        self.assertEqual(cases[0]["exception_class"], "NullPointerException")
-        self.assertEqual(cases[1]["class_method"], "ClassB.method2")
-        self.assertEqual(cases[1]["exception_class"], "IllegalStateException")
+        self.assertIn("class_method", cases[0])
+        self.assertEqual(cases[0]["class_method"], "CrmHashingHandler getShardValue")
+        self.assertEqual(cases[0]["exception_class"], "DataAccessException")
     
     def test_parse_keyword_fallback(self):
+        """Test that non-log-line input becomes keyword search."""
         from main import _parse_search_query
         
-        # No Class.method pattern -> keyword fallback
         cases = _parse_search_query("fortify")
         
         self.assertEqual(len(cases), 1)
         self.assertIn("keyword", cases[0])
         self.assertEqual(cases[0]["keyword"], "fortify")
     
-    def test_exception_abbrevs(self):
+    def test_parse_classmethod_becomes_keyword(self):
+        """Test that ClassName.method (not a log line) becomes keyword."""
         from main import _parse_search_query
         
-        abbrevs = {
-            "NPE": "NullPointerException",
-            "ISE": "IllegalStateException",
-            "IAE": "IllegalArgumentException",
-            "IOE": "IOException",
-            "RE": "RuntimeException",
-            "OOM": "OutOfMemoryError",
-        }
+        # This is NOT a log line, so it becomes keyword mode
+        cases = _parse_search_query("UserService.getUser")
         
-        for abbrev, full in abbrevs.items():
-            cases = _parse_search_query(f"{abbrev} Test.method")
-            self.assertEqual(cases[0]["exception_class"], full, f"Failed for {abbrev}")
+        self.assertEqual(len(cases), 1)
+        self.assertIn("keyword", cases[0])
+        self.assertEqual(cases[0]["keyword"], "UserService.getUser")
+    
+    def test_parse_exception_becomes_keyword(self):
+        """Test that exception text (not a log line) becomes keyword."""
+        from main import _parse_search_query
+        
+        cases = _parse_search_query("NullPointerException")
+        
+        self.assertEqual(len(cases), 1)
+        self.assertIn("keyword", cases[0])
+        self.assertEqual(cases[0]["keyword"], "NullPointerException")
 
 
 # ─── Test AI Ranker ───────────────────────────────────────────────────────────
@@ -502,6 +559,132 @@ class TestCliqSearch(unittest.TestCase):
         self.assertIn("...", display)  # text was truncated
         self.assertIn("@TestUser", display)
         self.assertIn("#dev-channel", display)
+
+    def test_search_fallback_to_class_name(self):
+        """Test that search falls back to just class name when 'ClassName methodName' yields no results."""
+        from cliq_search import CliqSearcher, CliqResult
+        from config_loader import load_config
+        
+        cfg = load_config()
+        mock_auth = MagicMock()
+        searcher = CliqSearcher(mock_auth, cfg.get("cliq", {}), cfg)
+        
+        # Track calls to _do_search
+        search_calls = []
+        
+        def mock_do_search(query, include_dm=True):
+            search_calls.append(query)
+            # First call (ClassName methodName) returns nothing
+            # Second call (ClassName) returns results
+            if query == "UserService":
+                return [CliqResult(
+                    text="Found in UserService discussion",
+                    chat_id="123",
+                    message_id="msg1",
+                    msg_type="channel",
+                    sender_name="Dev",
+                    chat_name="dev-channel",
+                )]
+            return []
+        
+        searcher._do_search = mock_do_search
+        
+        # Search with full class_method (space-separated)
+        results = searcher.search(
+            search_terms="",
+            class_method="UserService getUser"
+        )
+        
+        # Should have called search twice: first 'ClassName methodName', then ClassName
+        self.assertEqual(len(search_calls), 2)
+        self.assertEqual(search_calls[0], "UserService getUser")
+        self.assertEqual(search_calls[1], "UserService")
+        
+        # Should get results from fallback
+        self.assertEqual(len(results), 1)
+        self.assertIn("UserService", results[0].text)
+
+    def test_search_no_fallback_when_results_found(self):
+        """Test that search does NOT fallback when 'ClassName methodName' yields results."""
+        from cliq_search import CliqSearcher, CliqResult
+        from config_loader import load_config
+        
+        cfg = load_config()
+        mock_auth = MagicMock()
+        searcher = CliqSearcher(mock_auth, cfg.get("cliq", {}), cfg)
+        
+        search_calls = []
+        
+        def mock_do_search(query, include_dm=True):
+            search_calls.append(query)
+            # First call returns results, so no fallback needed
+            return [CliqResult(
+                text="Found exact match",
+                chat_id="123",
+                message_id="msg1",
+                msg_type="channel",
+                sender_name="Dev",
+                chat_name="dev-channel",
+            )]
+        
+        searcher._do_search = mock_do_search
+        
+        results = searcher.search(
+            search_terms="",
+            class_method="UserService getUser"
+        )
+        
+        # Should only call search once (no fallback needed)
+        self.assertEqual(len(search_calls), 1)
+        self.assertEqual(search_calls[0], "UserService getUser")
+        self.assertEqual(len(results), 1)
+
+    def test_search_fallback_to_exception_class(self):
+        """Test that search falls back to exception class when ClassName and ClassName methodName yield no results."""
+        from cliq_search import CliqSearcher, CliqResult
+        from config_loader import load_config
+        
+        cfg = load_config()
+        mock_auth = MagicMock()
+        searcher = CliqSearcher(mock_auth, cfg.get("cliq", {}), cfg)
+        
+        search_calls = []
+        
+        def mock_do_search(query, include_dm=True):
+            search_calls.append(query)
+            # ClassName methodName and ClassName both return nothing
+            # Only exception class returns results
+            if query == "DataAccessException":
+                return [CliqResult(
+                    text="Found DataAccessException discussion",
+                    chat_id="123",
+                    message_id="msg1",
+                    msg_type="channel",
+                    sender_name="Dev",
+                    chat_name="dev-channel",
+                )]
+            return []
+        
+        searcher._do_search = mock_do_search
+        
+        results = searcher.search(
+            search_terms="",
+            class_method="CrmHashingHandler getShardValue",
+            exception_class="DataAccessException"
+        )
+        
+        # Should have called search three times:
+        # 1. CrmHashingHandler getShardValue (no results)
+        # 2. CrmHashingHandler (no results)
+        # 3. DataAccessException (found results)
+        self.assertEqual(len(search_calls), 3)
+        self.assertEqual(search_calls[0], "CrmHashingHandler getShardValue")
+        self.assertEqual(search_calls[1], "CrmHashingHandler")
+        self.assertEqual(search_calls[2], "DataAccessException")
+        
+        # Should get results from exception class fallback
+        self.assertEqual(len(results), 1)
+        self.assertIn("DataAccessException", results[0].text)
 
 
 # ─── Test Token Store ─────────────────────────────────────────────────────────
