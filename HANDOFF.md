@@ -238,10 +238,11 @@ login command → Browser → Zoho auth → Redirect to localhost:8877
 
 **API:** `GET /v1/messagesearch?message={query}&lim={max_results}`
 
-**Search strategy:**
+**Search strategy (exception mode):**
 
-1. Search by `Class.method` pattern
-2. AI ranks results for relevance
+1. Search by `ClassName methodName` (space-separated, matches log format)
+2. Fallback chain: `ClassName methodName` → `ClassName` → `ExceptionClass`
+3. AI ranks results for relevance (if >5 results)
 
 **Filtering:**
 
@@ -310,7 +311,9 @@ CliqResults + ExceptionContext → Build prompt → Ollama LLM → Parse JSON sc
    - Single context applies to all keywords
    - AI extracts keyword-specific hints if provided (e.g., `"kw1: hint1, kw2: hint2"`)
 
-4. **Generic exceptions (NPE, ISE):** Always search with `Class.method` for better results
+4. **Two search modes (simplified):**
+   - **Raw log line:** Auto-parsed → exception mode with AI ranking
+   - **Everything else:** Keyword mode (plain text, no AI)
 
 5. **Channel priority:** Open/dev channels (type 3) ranked above support channels (type 1)
 
@@ -375,6 +378,8 @@ class TestConfigLoader(unittest.TestCase):
 | `scoring.threshold`              | `noise_filter.py` | Min score for significance  |
 | `scoring.weights.*`              | `noise_filter.py` | Individual signal weights   |
 | `frequency.*`                    | `noise_filter.py` | Sliding window suppression  |
+| `noise_class_names`              | `noise_filter.py` | Filter all methods from class |
+| `noise_class_methods`            | `noise_filter.py` | Filter specific `ClassName method` |
 | `display.limit`                  | `main.py`         | Max results shown           |
 | `display.max_cliq_per_exception` | `main.py`         | Cliq links per exception    |
 | `cliq.max_results`               | `cliq_search.py`  | API limit param             |
@@ -422,18 +427,23 @@ class TestConfigLoader(unittest.TestCase):
 
 ---
 
-## Exception Abbreviations (Search Command)
+## Search Modes (Simplified)
 
-| Abbrev | Full Name                |
-| ------ | ------------------------ |
-| NPE    | NullPointerException     |
-| ISE    | IllegalStateException    |
-| IAE    | IllegalArgumentException |
-| IOE    | IOException              |
-| RE     | RuntimeException         |
-| OOM    | OutOfMemoryError         |
+| Input Type | Mode | Search Query | AI Ranking |
+| ---------- | ---- | ------------ | ---------- |
+| Raw log line | Exception | `ClassName methodName` → fallback | ✅ Yes (if >5 results) |
+| Anything else | Keyword | Plain text | ❌ No |
 
-Usage: `python3 main.py search "NPE ClassA.method"`
+**Usage:**
+```bash
+# Exception mode: paste raw log line via stdin
+echo '<log line>' | python3 main.py search --stdin
+
+# Keyword mode: plain text search
+python3 main.py search --keyword "DataAccessException"
+```
+
+**Format:** Search uses space-separated `ClassName methodName` to match log file format.
 
 ---
 
