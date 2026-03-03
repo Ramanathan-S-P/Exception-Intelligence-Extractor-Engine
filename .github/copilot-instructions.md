@@ -48,6 +48,7 @@ Automates a manual workflow: scrolling through Zoho CRM application logs, findin
 ### Optional (for full features)
 
 2. **Ollama** (for AI relevance ranking):
+
    ```bash
    brew install ollama
    ollama pull llama3.2
@@ -65,20 +66,20 @@ Automates a manual workflow: scrolling through Zoho CRM application logs, findin
 
 ## File Inventory
 
-| File               | Purpose                                                          |
-| ------------------ | ---------------------------------------------------------------- |
+| File               | Purpose                                                                     |
+| ------------------ | --------------------------------------------------------------------------- |
 | `main.py`          | CLI entry point — `analyze`, `watch`, `search`, `login`, `logout`, `status` |
-| `log_parser.py`    | Parses space-delimited log format into `LogEntry` dataclass      |
-| `noise_filter.py`  | Scores entries (0-100+), suppresses noise, extracts search terms |
-| `file_watcher.py`  | Tails log files with rotation detection, directory mode          |
-| `cliq_auth.py`     | Full Zoho OAuth2 lifecycle (browser login → token refresh)       |
-| `cliq_search.py`   | Multi-strategy Cliq message search, channel prioritization       |
-| `ai_ranker.py`     | AI relevance ranking via local Ollama (llama3.2)                 |
-| `config.toml`      | All configurable values — scoring, display, Cliq, AI, noise lists|
-| `config_loader.py` | TOML loader with deep-merge over defaults                        |
-| `tests.py`         | Unit test suite (20+ tests across 6 test classes)                |
-| `HANDOFF.md`       | This file — project documentation                                |
-| `PLAN.md`          | Original project planning doc                                    |
+| `log_parser.py`    | Parses space-delimited log format into `LogEntry` dataclass                 |
+| `noise_filter.py`  | Scores entries (0-100+), suppresses noise, extracts search terms            |
+| `file_watcher.py`  | Tails log files with rotation detection, directory mode                     |
+| `cliq_auth.py`     | Full Zoho OAuth2 lifecycle (browser login → token refresh)                  |
+| `cliq_search.py`   | Multi-strategy Cliq message search, channel prioritization                  |
+| `ai_ranker.py`     | AI relevance ranking via local Ollama (llama3.2)                            |
+| `config.toml`      | All configurable values — scoring, display, Cliq, AI, noise lists           |
+| `config_loader.py` | TOML loader with deep-merge over defaults                                   |
+| `tests.py`         | Unit test suite (20+ tests across 6 test classes)                           |
+| `HANDOFF.md`       | This file — project documentation                                           |
+| `PLAN.md`          | Original project planning doc                                               |
 
 ---
 
@@ -103,14 +104,14 @@ python3 tests.py TestSearchQueryParser.test_parse_class_method
 
 ### Test Classes
 
-| Class                   | Tests | What It Tests                                      |
-| ----------------------- | ----- | -------------------------------------------------- |
-| `TestLogParser`         | 4     | Log line parsing, multiline stack traces, levels   |
-| `TestNoiseFilter`       | 3     | Blocklist filtering, scoring, search term generation |
-| `TestConfigLoader`      | 3     | Config loading, defaults, error handling           |
+| Class                   | Tests | What It Tests                                            |
+| ----------------------- | ----- | -------------------------------------------------------- |
+| `TestLogParser`         | 4     | Log line parsing, multiline stack traces, levels         |
+| `TestNoiseFilter`       | 3     | Blocklist filtering, scoring, search term generation     |
+| `TestConfigLoader`      | 3     | Config loading, defaults, error handling                 |
 | `TestSearchQueryParser` | 5     | Query parsing, exception abbreviations, keyword fallback |
-| `TestAIRanker`          | 3     | Score parsing, fallback handling, provider init    |
-| `TestFileWatcher`       | 2     | Log type detection, rotated file listing           |
+| `TestAIRanker`          | 3     | Score parsing, fallback handling, provider init          |
+| `TestFileWatcher`       | 2     | Log type detection, rotated file listing                 |
 
 ---
 
@@ -212,10 +213,12 @@ Log File → parse_log_block(lines) → [LogEntry, LogEntry, ...]
 ### 3. File Watching (`file_watcher.py`)
 
 **Two modes:**
+
 - **File mode:** Watch specific file
 - **Directory mode:** Auto-detect latest `*0.txt`, handle rotation
 
 **Rotation detection:**
+
 - File size shrinks (truncated)
 - Inode changes (file recreated)
 - Re-resolves latest file periodically
@@ -223,8 +226,9 @@ Log File → parse_log_block(lines) → [LogEntry, LogEntry, ...]
 ### 4. Cliq Authentication (`cliq_auth.py`)
 
 **OAuth2 flow:**
+
 ```
-login command → Browser → Zoho auth → Redirect to localhost:8877 
+login command → Browser → Zoho auth → Redirect to localhost:8877
 → Catch code → Exchange for tokens → Save to token.json
 ```
 
@@ -241,6 +245,7 @@ login command → Browser → Zoho auth → Redirect to localhost:8877
 3. AI ranks results for relevance (if >5 results)
 
 **Filtering:**
+
 - DMs skipped for exception search (channels/threads only)
 - DMs included for keyword search (user's own conversations)
 - Noise channels filtered (configurable)
@@ -249,6 +254,7 @@ login command → Browser → Zoho auth → Redirect to localhost:8877
 ### 6. AI Ranking (`ai_ranker.py`)
 
 **Architecture:**
+
 ```
                     ┌─────────────────┐
                     │  LLMProvider    │ ← Abstract base
@@ -264,11 +270,13 @@ login command → Browser → Zoho auth → Redirect to localhost:8877
 ```
 
 **Flow:**
+
 ```
 CliqResults + ExceptionContext → Build prompt → Ollama LLM → Parse JSON scores → Filter & sort
 ```
 
 **Two ranking modes:**
+
 1. **Exception mode:** Scores based on exception class, method, stack trace
 2. **Keyword mode:** Scores based on keyword + optional user context
 
@@ -279,6 +287,7 @@ CliqResults + ExceptionContext → Build prompt → Ollama LLM → Parse JSON sc
 **Single source of truth** for all app behavior. Deep-merge with defaults.
 
 **Sections:**
+
 - Top-level: `log_dir`, `log_type`, noise lists
 - `[scoring]` + `[scoring.weights]`: Significance scoring
 - `[frequency]`: Sliding window suppression
@@ -326,6 +335,7 @@ When adding a new feature:
 ## Test Pattern Examples
 
 ### Testing a parser function:
+
 ```python
 class TestLogParser(unittest.TestCase):
     def test_parse_single_entry(self):
@@ -337,6 +347,7 @@ class TestLogParser(unittest.TestCase):
 ```
 
 ### Testing with real config:
+
 ```python
 class TestNoiseFilter(unittest.TestCase):
     def test_blocklist_filters(self):
@@ -347,6 +358,7 @@ class TestNoiseFilter(unittest.TestCase):
 ```
 
 ### Testing with mock config:
+
 ```python
 class TestConfigLoader(unittest.TestCase):
     def test_load_valid_config(self):
@@ -361,19 +373,19 @@ class TestConfigLoader(unittest.TestCase):
 
 ## Config Keys → Code Location
 
-| Config Key                        | Used In           | Purpose                      |
-| --------------------------------- | ----------------- | ---------------------------- |
-| `scoring.threshold`               | `noise_filter.py` | Min score for significance   |
-| `scoring.weights.*`               | `noise_filter.py` | Individual signal weights    |
-| `frequency.*`                     | `noise_filter.py` | Sliding window suppression   |
-| `noise_class_names`               | `noise_filter.py` | Filter all methods from class |
-| `noise_class_methods`             | `noise_filter.py` | Filter specific `ClassName method` |
-| `display.limit`                   | `main.py`         | Max results shown            |
-| `display.max_cliq_per_exception`  | `main.py`         | Cliq links per exception     |
-| `cliq.max_results`                | `cliq_search.py`  | API limit param              |
-| `noise_channels`                  | `cliq_search.py`  | Channels to filter out       |
-| `ai.model`                        | `ai_ranker.py`    | Ollama model name            |
-| `ai.relevance_threshold`          | `main.py`         | Min AI score to keep result  |
+| Config Key                       | Used In           | Purpose                            |
+| -------------------------------- | ----------------- | ---------------------------------- |
+| `scoring.threshold`              | `noise_filter.py` | Min score for significance         |
+| `scoring.weights.*`              | `noise_filter.py` | Individual signal weights          |
+| `frequency.*`                    | `noise_filter.py` | Sliding window suppression         |
+| `noise_class_names`              | `noise_filter.py` | Filter all methods from class      |
+| `noise_class_methods`            | `noise_filter.py` | Filter specific `ClassName method` |
+| `display.limit`                  | `main.py`         | Max results shown                  |
+| `display.max_cliq_per_exception` | `main.py`         | Cliq links per exception           |
+| `cliq.max_results`               | `cliq_search.py`  | API limit param                    |
+| `noise_channels`                 | `cliq_search.py`  | Channels to filter out             |
+| `ai.model`                       | `ai_ranker.py`    | Ollama model name                  |
+| `ai.relevance_threshold`         | `main.py`         | Min AI score to keep result        |
 
 ---
 
@@ -417,12 +429,13 @@ class TestConfigLoader(unittest.TestCase):
 
 ## Search Modes (Simplified)
 
-| Input Type | Mode | Search Query | AI Ranking |
-| ---------- | ---- | ------------ | ---------- |
-| Raw log line | Exception | `ClassName methodName` → fallback | ✅ Yes (if >5 results) |
-| Anything else | Keyword | Plain text | ❌ No |
+| Input Type    | Mode      | Search Query                      | AI Ranking             |
+| ------------- | --------- | --------------------------------- | ---------------------- |
+| Raw log line  | Exception | `ClassName methodName` → fallback | ✅ Yes (if >5 results) |
+| Anything else | Keyword   | Plain text                        | ❌ No                  |
 
 **Usage:**
+
 ```bash
 # Exception mode: paste raw log line via stdin
 echo '<log line>' | python3 main.py search --stdin
@@ -438,6 +451,7 @@ python3 main.py search --keyword "DataAccessException"
 ## Troubleshooting
 
 **"Ollama not available":**
+
 ```bash
 brew services start ollama
 curl http://localhost:11434/api/tags  # Should list models
@@ -445,17 +459,20 @@ ollama pull llama3.2                  # If model missing
 ```
 
 **"Not authenticated":**
+
 ```bash
 python3 main.py login   # Re-authenticate
 python3 main.py status  # Check status
 ```
 
 **"No results from Cliq":**
+
 - Check if query is too specific
 - Try shorter/simpler keywords
 - Use `--no-ai` to see all raw results
 
 **"Tests failing":**
+
 ```bash
 python3 tests.py -v 2>&1 | grep FAIL  # Find failing tests
 ```

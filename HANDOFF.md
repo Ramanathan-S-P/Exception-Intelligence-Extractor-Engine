@@ -373,19 +373,19 @@ class TestConfigLoader(unittest.TestCase):
 
 ## Config Keys → Code Location
 
-| Config Key                       | Used In           | Purpose                     |
-| -------------------------------- | ----------------- | --------------------------- |
-| `scoring.threshold`              | `noise_filter.py` | Min score for significance  |
-| `scoring.weights.*`              | `noise_filter.py` | Individual signal weights   |
-| `frequency.*`                    | `noise_filter.py` | Sliding window suppression  |
-| `noise_class_names`              | `noise_filter.py` | Filter all methods from class |
+| Config Key                       | Used In           | Purpose                            |
+| -------------------------------- | ----------------- | ---------------------------------- |
+| `scoring.threshold`              | `noise_filter.py` | Min score for significance         |
+| `scoring.weights.*`              | `noise_filter.py` | Individual signal weights          |
+| `frequency.*`                    | `noise_filter.py` | Sliding window suppression         |
+| `noise_class_names`              | `noise_filter.py` | Filter all methods from class      |
 | `noise_class_methods`            | `noise_filter.py` | Filter specific `ClassName method` |
-| `display.limit`                  | `main.py`         | Max results shown           |
-| `display.max_cliq_per_exception` | `main.py`         | Cliq links per exception    |
-| `cliq.max_results`               | `cliq_search.py`  | API limit param             |
-| `noise_channels`                 | `cliq_search.py`  | Channels to filter out      |
-| `ai.model`                       | `ai_ranker.py`    | Ollama model name           |
-| `ai.relevance_threshold`         | `main.py`         | Min AI score to keep result |
+| `display.limit`                  | `main.py`         | Max results shown                  |
+| `display.max_cliq_per_exception` | `main.py`         | Cliq links per exception           |
+| `cliq.max_results`               | `cliq_search.py`  | API limit param                    |
+| `noise_channels`                 | `cliq_search.py`  | Channels to filter out             |
+| `ai.model`                       | `ai_ranker.py`    | Ollama model name                  |
+| `ai.relevance_threshold`         | `main.py`         | Min AI score to keep result        |
 
 ---
 
@@ -429,12 +429,13 @@ class TestConfigLoader(unittest.TestCase):
 
 ## Search Modes (Simplified)
 
-| Input Type | Mode | Search Query | AI Ranking |
-| ---------- | ---- | ------------ | ---------- |
-| Raw log line | Exception | `ClassName methodName` → fallback | ✅ Yes (if >5 results) |
-| Anything else | Keyword | Plain text | ❌ No |
+| Input Type    | Mode      | Search Query                      | AI Ranking             |
+| ------------- | --------- | --------------------------------- | ---------------------- |
+| Raw log line  | Exception | `ClassName methodName` → fallback | ✅ Yes (if >5 results) |
+| Anything else | Keyword   | Plain text                        | ❌ No                  |
 
 **Usage:**
+
 ```bash
 # Exception mode: paste raw log line via stdin
 echo '<log line>' | python3 main.py search --stdin
