@@ -1,0 +1,39 @@
+<param name="pno" type="int" description="Page no"/>
+			<param name="lim" type="int" description="Limit" />
+			<param name="message" regex="textpattern" description="Message to search" />
+			<param name="from" regex="wmsuid" split="," max-occurrences="5" description="Sender zuid" />
+			<param name="to" regex="wmsuid" split="," max-occurrences="5" description="Recipants zuid" />
+			<param name="mentioned_users" regex="cuid" split="," max-occurrences="5" description="Mentioned Users zuid" />
+			<param name="in" regex="chid" split="," max-occurrences="5" description="Chats to search" />
+			<param name="link" regex="textpattern" split="," max-occurrences="10" max-len="500" description="Link to search" />
+			<param name="file" regex="textpattern" split="," max-occurrences="10" max-len="500" description="Files to search" />
+			<param name="fileHas" regex="textpattern" description="content to search in Files" />
+			<param name="fileObjectHas" regex="textpattern" description="content to search in Files Objects" />
+			<param name="filetype" regex="textpattern" split="," max-occurrences="10" max-len="500" description="content type" />
+			<param name="hasFile" type="boolean" description="search if message contains file" />
+			<param name="hasLink" type="boolean" description="search if message contains link" />
+			<param name="isPinned" type="boolean" description="Search in pinned messages" />
+			<param name="star_types" regex="get_star_msg_type" split="," max-occurrences="5" description="search if message starred by the user "/>
+			<param name="hasMention" type="boolean" description="search if message has Mentions"/>
+			
+			<param name="toMe" type="boolean" description="search messages sent to be - tagged or replied to my message"/>
+			
+			<param name="includeallowedchannels" type="boolean" description="search in allowed and joined channels"/>
+			<param name="fromtime" type="long" description="date range"/>
+			<param name="next_token" type="long" description="Next token contains timestamp"/>
+			<param name="totime" type="long" description="date range"/>
+			<param name="tag_id" type="long" description="tag_id"/>
+			<param name="search_in_file" type="boolean" description="search inside the files shared in OCR" />
+			<param name="raw_search_input" secret="true" max-len="250" regex="textpattern" description="To send to Search Grid for analystics" />
+			<param name="chat_type" regex="chatgettype" split="," max-occurrences="5" description="to fetch only type of chats like guests, threads etc."/>
+			<param name="parent_chid" regex="chid" description="Parent chatid for threading" />
+			
+			<param name="chattype" regex="chatgettype" split="," max-occurrences="5" description="to fetch only type of chats like guests, threads etc."/>
+			
+			<param name="channeltype" type="int" split="," max-occurrences="5" description=" 1- Org ,2- Team ,3- Private ,4 - External " />
+			<param name="team_ids" regex="longid" split="," max-occurrences="5" description="List of teamids for Team channels" />
+			<param name="tag_ids" regex="longid" split="," max-occurrences="5" description="List of tags ids for tag search" />
+			
+			<param name="message_type" regex="message_type" split="," max-occurrences="5" description="to fetch msg like text, link etc."/>
+			<param name="includebotmessages" type="boolean" description="include bot messages while searching" />
+			<param name="hasTags" type="boolean" description="search if message contains tags" />

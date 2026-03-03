@@ -1,0 +1,5 @@
+token.json
+app.log
+__pycache__/
+*.pyc
+*.pyo
