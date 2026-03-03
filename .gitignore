@@ -1,6 +1,7 @@
 token.json
 app.log
 config.toml
+logs/
 __pycache__/
 *.pyc
 *.pyo
