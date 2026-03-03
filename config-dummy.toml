@@ -1,0 +1,304 @@
+# ─────────────────────────────────────────────────────────────
+#  CRM Log Exception Extractor — Configuration Template
+# ─────────────────────────────────────────────────────────────
+#
+#  Copy this file to `config.toml` and fill in your values.
+#  Edit this file to control what gets suppressed (noise)
+#  and what gets flagged (significant).
+#
+#  After editing, just re-run the script — no restart needed.
+# ─────────────────────────────────────────────────────────────
+
+# Default log directory path (used when no path is given on CLI)
+# Description: Absolute path to the directory containing your CRM log files
+log_dir = "/path/to/your/logs/"
+
+# Default log type (e.g., application, access, debug)
+# Description: The type of log to analyze by default (matches filename pattern zoho-crm-{type}0.txt)
+log_type = "application"
+
+
+# ─── Noise Blocklist ────────────────────────────────────────
+# Messages containing any of these strings will be suppressed.
+# Case-insensitive matching. Add your own entries below.
+# Description: Array of message substrings to ignore as noise
+
+noise_messages = [
+    # "Example noise message",
+    # "Another noisy pattern",
+]
+
+
+# ─── Noise Exception Classes ────────────────────────────────
+# Exceptions of these types will be suppressed.
+# Use the short class name (e.g., "DataAccessException")
+# or full name (e.g., "com.adventnet.persistence.DataAccessException").
+# Description: Array of exception class names to ignore
+
+noise_exception_classes = [
+    # "DataAccessException",
+    # "SomeOtherException",
+]
+
+
+# ─── Generic Exception Classes ──────────────────────────────
+# These exceptions are too common to search alone.
+# Search will include class.method context for better results.
+# Description: Array of common exception classes that need additional context for searching
+
+generic_exception_classes = [
+    "NullPointerException",
+    "IllegalArgumentException",
+    "IllegalStateException",
+    "RuntimeException",
+    "Exception",
+    "Error",
+    "IOException",
+    "SQLException",
+]
+
+
+# ─── Noise Class.Method Combos ──────────────────────────────
+# Suppress exceptions from specific class+method combinations.
+# Format: "ClassName.methodName"
+# Description: Array of Class.method patterns to ignore as noise
+
+noise_class_methods = [
+    # "SomeClass.someMethod",
+]
+
+
+# ─── Conditionally Significant ──────────────────────────────
+# These messages look like noise at high frequency but are
+# significant when they appear rarely. Gets a score boost.
+# Description: Array of messages that are significant only at low frequency
+
+conditionally_significant = [
+    # "Exception while executing the job",
+]
+
+
+# ─── App Packages ──────────────────────────────────────────
+# Stack trace lines containing these packages get a score boost.
+# These are YOUR app's packages (not JDK or library packages).
+# Description: Array of your application's package prefixes
+
+app_packages = [
+    # "com.yourcompany.app.",
+    # "com.yourpackage.",
+]
+
+
+# ─── Noise Channels ─────────────────────────────────────────
+# Cliq results from these channels/chats will be filtered out.
+# Case-insensitive substring match against the chat name.
+# Description: Array of Cliq channel names to exclude from search results
+
+noise_channels = [
+    # "noisy-channel-name",
+]
+
+
+# ─── Scoring ────────────────────────────────────────────────
+# An entry is flagged as SIGNIFICANT if its score >= threshold.
+# Tweak the threshold and individual weights below.
+# Description: Configuration for the significance scoring algorithm
+
+[scoring]
+# Description: Minimum total score (0-100+) for an entry to be flagged as significant
+threshold = 40
+
+# Description: Points added based on log level
+[scoring.level_scores]
+SEVERE = 30                 # Points for SEVERE level entries
+WARNING = 15                # Points for WARNING level entries
+
+[scoring.weights]
+# Description: Points for a never-before-seen exception class
+novel_exception = 40
+
+# Description: Points when frequency is low (≤2 in window)
+low_frequency = 20
+
+# Description: Points subtracted when frequency exceeds threshold
+high_frequency_penalty = 20
+
+# Description: Points subtracted when entry matches noise blocklist
+blocklist_penalty = 60
+
+# Description: Points for first SEVERE after process restart
+first_after_restart = 15
+
+# Description: Points when app packages appear in stack trace
+app_package_in_stack = 10
+
+# Description: Points for NullPointerException (often indicates bugs)
+npe_bonus = 10
+
+# Description: Points for conditionally significant messages
+conditional_bonus = 15
+
+
+# ─── Frequency Window ──────────────────────────────────────
+# Sliding time window (in seconds) for frequency-based suppression.
+# If a (exception_class + message_prefix) combo appears more than
+# `frequency_threshold` times within this window, it gets penalized.
+# Description: Configuration for deduplication and frequency-based filtering
+
+[frequency]
+# Description: Time window in seconds for frequency counting
+window_seconds = 300
+
+# Description: Suppress entries appearing more than this many times in window
+threshold = 5
+
+# Description: Characters of message used for frequency deduplication key
+dedup_key_length = 50
+
+
+# ─── Display ───────────────────────────────────────────────
+# Description: Output formatting and display limits
+
+[display]
+# Description: Maximum significant entries to show in output
+limit = 25
+
+# Description: Whether to show a summary of suppressed (noise) entries
+show_suppressed_summary = true
+
+# Description: Whether to show the extracted Cliq search terms
+show_search_terms = true
+
+# Description: Maximum characters for exception message in output
+message_max_length = 150
+
+# Description: Maximum characters for first stack trace line
+stack_trace_max_length = 120
+
+# Description: Maximum Cliq links shown per exception
+max_cliq_per_exception = 5
+
+# Description: Maximum distinct noise groups shown in suppressed summary
+max_suppressed_groups = 5
+
+# Description: Characters used to group suppressed entries
+suppressed_key_length = 50
+
+# Description: Recent significant entries shown when starting watch mode
+watch_existing_preview = 5
+
+# Description: Message truncation in LogEntry.summary()
+log_summary_length = 100
+
+# Description: Message truncation in SignificanceResult.summary()
+summary_message_length = 120
+
+
+# ─── Zoho Cliq Integration ─────────────────────────────────
+# Register your own Zoho API app at https://api-console.zoho.com/
+# Users authenticate via `python main.py login` (browser OAuth).
+# Description: OAuth2 credentials and API settings for Zoho Cliq search
+
+[cliq]
+# Description: OAuth2 client ID from Zoho API Console
+client_id = "YOUR_CLIENT_ID_HERE"
+
+# Description: OAuth2 client secret from Zoho API Console (KEEP SECRET!)
+client_secret = "YOUR_CLIENT_SECRET_HERE"
+
+# Description: Zoho accounts URL (varies by region: .com, .in, .eu, etc.)
+accounts_url = ""
+
+# Description: Zoho Cliq API URL (varies by region)
+cliq_url = ""
+
+# Description: Your Zoho organization ID
+org_id = "YOUR_ORG_ID"
+
+# Description: Local port for OAuth redirect callback
+redirect_port = 8877
+
+# Description: OAuth scope required for Cliq search
+scope = ""
+
+# Description: Maximum results per search query
+max_results = 5
+
+# Description: Try next search strategy if fewer results than this
+min_results_threshold = 3
+
+# Description: Try class.method strategy if fewer results than this
+min_results_classmethod = 2
+
+# Description: Characters appended to exception class in fallback search
+short_query_length = 40
+
+# Description: Maximum characters sent to Cliq search API
+max_query_length = 100
+
+# Description: Maximum characters for result preview display
+display_max_length = 120
+
+# Description: Maximum characters extracted from message for search terms
+search_term_message_length = 60
+
+# Channel type sort priority (lower = shown first)
+# channeltype 3 = open/developer channels, 1 = org/support channels
+# Description: Priority order for displaying results from different channel types
+[cliq.channel_priority]
+"3" = 0                        # open/developer channels first
+"2" = 1
+default = 2
+"1" = 3                        # org/support channels last
+
+
+# ─── File Watcher ──────────────────────────────────────────
+# Description: Settings for real-time log file monitoring
+
+[watcher]
+# Description: Seconds between file polls
+poll_interval = 1.0
+
+# Description: Wait time after activity before processing batch
+debounce_seconds = 0.5
+
+# Description: Maximum rotated log files to check (0 = current only, 10 = all)
+max_rotated_files = 10
+
+
+# ─── AI Relevance Ranking ──────────────────────────────────
+# Uses Ollama (local LLM) to filter irrelevant Cliq results.
+# Install: brew install ollama && ollama pull llama3.2
+# Start:   brew services start ollama
+# Description: Settings for AI-powered relevance ranking of search results
+
+[ai]
+# Description: Ollama model name (e.g., llama3.2, mistral, codellama)
+model = "llama3.2"
+
+# Description: Ollama API URL (default localhost)
+base_url = "http://localhost:11434"
+
+# Description: Seconds to wait per LLM call before timeout
+timeout = 60
+
+# Description: Score threshold (0-100), results below this are filtered out
+relevance_threshold = 30
+
+# Description: Seconds to wait when checking if Ollama is available
+availability_timeout = 5
+
+# Description: LLM temperature (0.0-1.0, lower = more consistent)
+temperature = 0.1
+
+# Description: Maximum output tokens per LLM call
+max_tokens = 512
+
+# Description: Number of stack trace lines included in AI prompt
+prompt_stack_trace_lines = 5
+
+# Description: Maximum Cliq message characters in AI prompt
+prompt_message_max_length = 300
+
+# Description: Default score when AI response cannot be parsed
+fallback_score = 50
